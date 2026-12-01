@@ -38,9 +38,7 @@ def test_lottery_results_mention_winners_up_to_a_limit_and_name_the_rest():
     assert sum(s["type"] == "at" for s in segments) == MENTIONS
     text = "".join(s["data"].get("text", "") for s in segments)
     assert text.startswith("【抽奖开奖】周年抽奖\n奖0")
-    assert (
-        f" 鼠{MENTIONS} 鼠{MENTIONS + 1}\n奖1 无人中奖\n共 25 人参与\nhttps://bbs.test/t/42" in text
-    )
+    assert text.endswith(f" 鼠{MENTIONS} 鼠{MENTIONS + 1}\n奖1 无人中奖\n共 25 人参与")
 
 
 class FakeQQ:
@@ -141,5 +139,5 @@ async def test_gold_badges_are_congratulated_in_the_groups_the_member_is_in():
     assert badge_message(granted("gold"), defaults("badges")["template"], SITE) == [
         {"type": "text", "data": {"text": "【鼠洞金徽章】恭喜 "}},
         {"type": "at", "data": {"qq": "123"}},
-        {"type": "text", "data": {"text": " 得到「无所不知」：回复被采纳 30 次\nu"}},
+        {"type": "text", "data": {"text": " 得到「无所不知」：回复被采纳 30 次"}},
     ]

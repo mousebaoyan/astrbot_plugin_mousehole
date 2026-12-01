@@ -92,14 +92,11 @@ async def test_reminders_go_to_askers_in_the_group_a_few_an_hour(tmp_path, monke
     await a.round()
     assert asked == [{"since": str(first), "until": str(int(START + 3600 - SETTLE))}]
     assert len(qq.sent) == PER_HOUR
-    told_at, group, [quote, at, text] = qq.sent[0]
-    assert (group, quote, at) == (
-        GROUP,
-        {"type": "reply", "data": {"id": "555"}},
-        {"type": "at", "data": {"qq": str(ASKER)}},
-    )
+    # A reply without an @, since it has a link.
+    told_at, group, [quote, text] = qq.sent[0]
+    assert (group, quote) == (GROUP, {"type": "reply", "data": {"id": "555"}})
     assert text["data"]["text"] == (
-        " 你问的「预推免能报两批吗」在鼠洞上有 3 条新回答：\nhttps://bbs.test/t/1?floor=3"
+        "你问的「预推免能报两批吗」在鼠洞上有 3 条新回答：\nhttps://bbs.test/t/1?floor=3"
     )
     assert [t - START - 3600 for t, _, _ in qq.sent] == [120, 240, 360]
 
@@ -107,7 +104,8 @@ async def test_reminders_go_to_askers_in_the_group_a_few_an_hour(tmp_path, monke
     clock["t"] = START + 2 * 3600 + 360
     await a.round()
     assert asked[-1]["since"] == str(first)
-    assert [m[1]["data"]["qq"] for _, _, m in qq.sent[PER_HOUR:]] == [str(q) for q in others[2:]]
+    told = [m[-1]["data"]["text"].split("/t/")[1].split("?")[0] for _, _, m in qq.sent[PER_HOUR:]]
+    assert told == [str(10 + n) for n in range(2, len(others))]
 
     # All told, the next round asks from where this one ended.
     found["items"] = []

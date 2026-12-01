@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 import re
 import time
 from collections import deque
@@ -72,6 +73,8 @@ LEAST = 20
 LONGEST = 3 * 3600
 BACKLOG = 150
 SUMMARY_HOUR = 9
+# Up to this many seconds after it, so that it doesn't go at the same minute every day.
+SUMMARY_SPREAD = 600
 # Threads a summary names, so that it @s few and doesn't flood the group.
 SUMMARY_ITEMS = 10
 # Seconds before a round the LLM, the embedding model or the forum couldn't be had for, or a
@@ -449,6 +452,7 @@ class Archive:
             # One missed while the plugin was down goes now.
             if not self.due("summary", (SUMMARY_HOUR,)):
                 await self.wait_until((SUMMARY_HOUR,))
+                await asyncio.sleep(random.uniform(0, SUMMARY_SPREAD))
             while not await self.send_summary():
                 await asyncio.sleep(PAUSE)
             self.state["summary"] = self.clock()

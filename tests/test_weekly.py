@@ -54,13 +54,14 @@ def test_the_week_is_due_on_sunday_at_20():
 
 
 def test_only_members_of_the_group_are_mentioned_and_titles_are_escaped():
-    segments = mention_message(stats(), {1001, 1002}, "https://bbs.test")
+    segments = mention_message(stats(), {1001, 1002})
     assert [s["data"]["qq"] for s in segments if s["type"] == "at"] == ["1001", "1002", "1002"]
     text = "".join(s["data"].get("text", "") for s in segments)
+    assert "http" not in text
     assert "\n3. 鼠3 6 赞" in text and "被采纳最多" not in text and "「无所不知」" in text
     many = stats()
     many["people"]["most_liked"] = [{"user": person(n), "count": 1} for n in range(30)]
-    crowd = mention_message(many, {1000 + n for n in range(30)}, "s")
+    crowd = mention_message(many, {1000 + n for n in range(30)})
     assert sum(s["type"] == "at" for s in crowd) == MENTIONS
     page = poster_html(stats(), "https://bbs.test", "", {})
     assert "&lt;b&gt;夏令营" in page and "<b>夏令营" not in page

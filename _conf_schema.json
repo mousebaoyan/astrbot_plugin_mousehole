@@ -102,8 +102,8 @@
       "template": {
         "description": "开奖的话",
         "type": "text",
-        "default": "【抽奖开奖】{title}\n{items}\n共 {entries} 人参与\n{url}",
-        "hint": "{title} 抽奖帖标题，如“鼠群周年抽奖”；{items} 换成各个奖项，一个一行，每行的样子见下一项；{entries} 参与人数，如“25”；{url} 抽奖帖，如 https://bbs.mousebaoyan.cn/t/42。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
+        "default": "【抽奖开奖】{title}\n{items}\n共 {entries} 人参与",
+        "hint": "{title} 抽奖帖标题，如“鼠群周年抽奖”；{items} 换成各个奖项，一个一行，每行的样子见下一项；{entries} 参与人数，如“25”；{url} 抽奖帖，如 https://bbs.mousebaoyan.cn/t/42。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。 中奖的人会被 @，所以不要带链接。"
       },
       "item": {
         "description": "每个奖项",
@@ -126,8 +126,8 @@
       "template": {
         "description": "祝贺的话",
         "type": "text",
-        "default": "【鼠洞金徽章】恭喜 {at} 得到「{badge}」：{description}\n{url}",
-        "hint": "{at} 换成 @ 得到徽章的人；{badge} 徽章名，如“无所不知”；{description} 徽章说明，如“回复被采纳 30 次”；{url} 徽章页，如 https://bbs.mousebaoyan.cn/badges/14。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
+        "default": "【鼠洞金徽章】恭喜 {at} 得到「{badge}」：{description}",
+        "hint": "{at} 换成 @ 得到徽章的人；{badge} 徽章名，如“无所不知”；{description} 徽章说明，如“回复被采纳 30 次”；{url} 徽章页，如 https://bbs.mousebaoyan.cn/badges/14。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。 @ 人的消息不要带链接，同一条里既 @ 人又带链接最像群发广告。"
       }
     }
   },
@@ -144,8 +144,8 @@
       "template": {
         "description": "提醒的话",
         "type": "text",
-        "default": "{at} 你问的「{title}」在鼠洞上有 {count} 条新回答：\n{url}",
-        "hint": "前面自动引用楼主的提问。{at} 换成 @ 楼主；{title} 帖子标题，如“预推免第一批和第二批能都报吗”；{count} 新回答几条，如“2”；{url} 第一条新回答，如 https://bbs.mousebaoyan.cn/t/42?floor=5。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
+        "default": "你问的「{title}」在鼠洞上有 {count} 条新回答：\n{url}",
+        "hint": "前面自动引用楼主的提问。{at} 换成 @ 楼主，带链接时不要用；{title} 帖子标题，如“预推免第一批和第二批能都报吗”；{count} 新回答几条，如“2”；{url} 第一条新回答，如 https://bbs.mousebaoyan.cn/t/42?floor=5。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
       }
     }
   },
@@ -228,8 +228,8 @@
       "template": {
         "description": "欢迎的话",
         "type": "text",
-        "default": "欢迎 {at}～群里的问答和经验都整理在鼠洞：{forum}\n私聊我发「登录」就能登录，记得按群公告改群名片",
-        "hint": "{at} 换成 @ 新进群的人，{forum} 换成论坛地址。"
+        "default": "欢迎 {at}～群里的问答和经验都整理在鼠洞，网址见群公告\n私聊我发「登录」就能登录，记得按群公告改群名片",
+        "hint": "{at} 换成 @ 新进群的人，{forum} 换成论坛地址。 @ 人的消息不要带链接，同一条里既 @ 人又带链接最像群发广告。"
       }
     }
   },
@@ -300,19 +300,19 @@
       "summary": {
         "description": "收录汇总的话",
         "type": "text",
-        "default": "鼠洞收录了群里的 {count} 个帖子：\n{items}",
+        "default": "鼠洞收录了群里的 {count} 个帖子：\n{items}\n{forum}",
         "hint": "{count} 新帖子数，如“2”；{items} 换成列出的帖子，一个一项，每项的样子见下一项，最多列 10 个。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
       },
       "summary_item": {
         "description": "收录汇总里的每个帖子",
         "type": "text",
-        "default": "{n}. {at}\n{kind}{title}\n{url}",
-        "hint": "{n} 序号，如“1”；{at} 换成 @ 提问或发起讨论的人；{kind} 讨论帖是“（讨论）”，问答帖是空的；{title} 帖子标题，如“预推免第一批和第二批能都报吗”；{url} 帖子链接，如 https://bbs.mousebaoyan.cn/t/42。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
+        "default": "{n}. {kind}{title}",
+        "hint": "{n} 序号，如“1”；{at} 换成 @ 提问或发起讨论的人，和链接不要同时用；{kind} 讨论帖是“（讨论）”，问答帖是空的；{title} 帖子标题，如“预推免第一批和第二批能都报吗”；{url} 帖子链接，如 https://bbs.mousebaoyan.cn/t/42。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
       },
       "summary_more": {
         "description": "收录汇总超过 10 个时的最后一行",
         "type": "text",
-        "default": "还有 {count} 个，到鼠洞上看：{forum}",
+        "default": "还有 {count} 个",
         "hint": "接在列出的帖子后面。{count} 没列出的个数，如“3”。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
       },
       "suggest": {

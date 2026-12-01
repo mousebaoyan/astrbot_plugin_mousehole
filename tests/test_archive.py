@@ -1,3 +1,4 @@
+import asyncio
 import re
 from contextlib import aclosing
 from datetime import datetime
@@ -10,6 +11,8 @@ from mousehole.archive import (
     LEAST,
     LONGEST,
     QUIET,
+    SUMMARY_HOUR,
+    SUMMARY_SPREAD,
     Message,
     Tuning,
     content,
@@ -440,6 +443,33 @@ async def test_a_summary_missed_while_down_goes_right_away(setup):
     assert s.archive.due("summary", (8,))
 
 
+@pytest.mark.parametrize("missed", [False, True])
+async def test_the_summary_goes_some_minutes_after_the_hour_unless_it_was_missed(
+    setup, monkeypatch, missed
+):
+    s = setup(Script())
+    day = datetime(2026, 10, 16).timestamp()
+    s.archive.state["summary"] = day - 16 * 3600 if missed else day + SUMMARY_HOUR * 3600
+    s.now = day + (SUMMARY_HOUR + 1) * 3600
+    slept = []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+
+    async def wait_until(hours):
+        pass
+
+    async def send_summary():
+        raise asyncio.CancelledError  # Stops the loop after its first summary.
+
+    monkeypatch.setattr("mousehole.archive.asyncio.sleep", sleep)
+    monkeypatch.setattr("mousehole.archive.random.uniform", lambda low, high: high)
+    s.archive.wait_until, s.archive.send_summary = wait_until, send_summary
+    with pytest.raises(asyncio.CancelledError):
+        await s.archive.send_summaries()
+    assert slept == ([] if missed else [SUMMARY_SPREAD])
+
+
 async def test_a_round_takes_in_what_is_due_and_leaves_the_rest_waiting(setup, tmp_path):
     s = setup(Script())
     for i in range(BACKLOG):
@@ -518,9 +548,7 @@ async def test_a_discussion_becomes_a_thread_of_whoever_started_it(setup):
     )
     await s.archive.send_summary()
     [(_, segments)] = s.sent
-    assert texts(segments).endswith(
-        f"1. @{ASKER}\n（讨论）今年夏令营机试改了题型\nhttps://forum.test/t/{t.id}"
-    )
+    assert texts(segments).endswith("1. （讨论）今年夏令营机试改了题型\nhttps://forum.test")
 
 
 async def test_the_summary_names_each_new_thread_but_not_questions_asked_before(setup):
@@ -535,15 +563,19 @@ async def test_the_summary_names_each_new_thread_but_not_questions_asked_before(
     assert s.sent == []
 
     await s.archive.send_summary()
-    second = max(s.forum.threads)
     [(group, segments)] = s.sent
     assert group == GROUP
     # The one asked before was told as it was asked (猜你想问).
-    assert texts(segments) == (
-        "鼠洞收录了群里的 2 个帖子：\n"
-        f"1. @{ASKER}\n{QUESTION['title']}\nhttps://forum.test/t/{first.id}\n"
-        f"2. @{ANSWERER}\n夏令营要带简历吗\nhttps://forum.test/t/{second}"
-    )
+    # Titles only, no @ and one link (design §2).
+    assert segments == [
+        {
+            "type": "text",
+            "data": {
+                "text": "鼠洞收录了群里的 2 个帖子：\n"
+                f"1. {QUESTION['title']}\n2. 夏令营要带简历吗\nhttps://forum.test"
+            },
+        }
+    ]
     await s.archive.send_summary()
     assert len(s.sent) == 1
 
@@ -572,7 +604,7 @@ async def test_the_summary_waits_on_disk_and_names_the_ten_most_talked_about(set
     assert text.startswith("鼠洞收录了群里的 12 个帖子")
     # Alike ones in the order they were archived.
     assert re.findall(r"问题(\d+)", text) == ["3", "7", "11", "2", "5", "6", "10", "1", "9", "4"]
-    assert text.endswith("还有 2 个，到鼠洞上看：https://forum.test")
+    assert text.endswith("还有 2 个\nhttps://forum.test")
     assert again.archive.summary == {}
 
 

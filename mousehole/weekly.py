@@ -41,9 +41,9 @@ def last_due(now: float) -> float:
     return due.timestamp()
 
 
-def mention_message(stats: dict[str, Any], members: set[int], site: str) -> list[dict]:
+def mention_message(stats: dict[str, Any], members: set[int]) -> list[dict]:
     """The lists of people one to a line: @ for those in this group, up to a limit, names
-    for the rest."""
+    for the rest. No link: QQ takes @s next to a link for advertising."""
 
     def text(value: str) -> dict:
         return {"type": "text", "data": {"text": value}}
@@ -73,7 +73,6 @@ def mention_message(stats: dict[str, Any], members: set[int], site: str) -> list
         segments.append(text("\n🏅 本周金徽章"))
     for i, g in enumerate(stats["gold_badges"], 1):
         segments += [text(f"\n{i}. "), person(g["user"]), text(f"「{g['badge']['name']}」")]
-    segments.append(text(f"\n{site}"))
     return segments
 
 
@@ -257,6 +256,6 @@ class Weekly:
             # QQ itself tells the group about the upload, with the picture.
             await self.qq.upload_album(group, await self.qq.album(group, ALBUM), ALBUM, image)
             members = self.sync.roster.get(group, set())
-            await self.qq.send_group(group, mention_message(stats, members, self.site))
+            await self.qq.send_group(group, mention_message(stats, members))
             sent.append(group)
             self.save(week, sent)
