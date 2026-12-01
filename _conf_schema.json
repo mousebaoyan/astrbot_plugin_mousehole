@@ -154,10 +154,10 @@
     "type": "object",
     "items": {
       "enabled": {
-        "description": "每天 20 点在群里列出论坛上新悬赏的问题",
+        "description": "每天 20 点后在群里列出论坛上新悬赏的问题",
         "type": "bool",
         "default": true,
-        "hint": "论坛上发的问题一天没人回答，论坛就拿出鼠币悬赏。每个群每天最多一条，没有新的悬赏就不发。"
+        "hint": "论坛上发的问题一天没人回答，论坛就拿出鼠币悬赏。20 点后随机等 0～10 分钟再发。每个群每天最多一条，没有新的悬赏就不发。"
       },
       "groups": {
         "description": "发到哪些群",
@@ -184,10 +184,10 @@
     "type": "object",
     "items": {
       "enabled": {
-        "description": "每天 20 点在群里列出论坛上新开的投票",
+        "description": "每天 20 点后在群里列出论坛上新开的投票",
         "type": "bool",
         "default": true,
-        "hint": "过去一天在论坛上发的、到这时还能投的投票帖，包括保研定位帖；每个帖子只列一次。每个群每天最多一条，没有新的投票就不发。"
+        "hint": "过去一天在论坛上发的、到这时还能投的投票帖，包括保研定位帖；每个帖子只列一次。20 点后随机等 0～10 分钟再发。每个群每天最多一条，没有新的投票就不发。"
       },
       "groups": {
         "description": "发到哪些群",
@@ -262,10 +262,10 @@
     "type": "object",
     "items": {
       "enabled": {
-        "description": "每周日 20 点在群里发周榜图片",
+        "description": "每周日 20 点后在群里发周榜图片",
         "type": "bool",
         "default": true,
-        "hint": "要在 AstrBot 的 Python 环境里装好浏览器：python -m playwright install chromium"
+        "hint": "20 点后随机等 0～10 分钟再发。要在 AstrBot 的 Python 环境里装好浏览器：python -m playwright install chromium"
       },
       "groups": {
         "description": "发到哪些群",

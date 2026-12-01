@@ -33,13 +33,18 @@ def drawn(monkeypatch, offset):
 async def test_bounties_and_polls_go_minutes_after_eight(tmp_path, monkeypatch, kind, offset):
     asked = drawn(monkeypatch, offset)
     eight = datetime(2026, 10, 18, 20).timestamp()
-    slept = []
+    now = {"t": eight - 120}
+    rounds = []
 
     async def sleep(seconds):
-        slept.append(seconds)
-        raise asyncio.CancelledError  # Only the first wait matters.
+        now["t"] += seconds
 
-    round = kind(
+    async def one_round():
+        rounds.append(now["t"])
+        if len(rounds) == 2:
+            raise asyncio.CancelledError
+
+    evening = kind(
         Forum("https://bbs.test", "t", transport=httpx.MockTransport(lambda r: None)),
         SimpleNamespace(),
         SimpleNamespace(groups=set()),
@@ -47,13 +52,15 @@ async def test_bounties_and_polls_go_minutes_after_eight(tmp_path, monkeypatch, 
         groups=[],
         templates=defaults("bounty" if kind is Bounties else "polls"),
         site="https://bbs.test",
-        clock=lambda: eight - 120,
+        clock=lambda: now["t"],
         sleep=sleep,
     )
+    evening.round = one_round
     with pytest.raises(asyncio.CancelledError):
-        await round.run()
-    assert slept == [120 + offset]
-    assert asked == [(0, 600)]
+        await evening.run()
+    # Tonight a while after eight, then tomorrow a while after eight again.
+    assert rounds == [eight + offset, eight + 86400 + offset]
+    assert asked == [(0, 600), (0, 600)]
 
 
 @pytest.mark.parametrize("offset", OFFSETS)
