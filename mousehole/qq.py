@@ -14,6 +14,9 @@ from typing import Any
 GAP = (3, 6)
 # Seconds before a reply: a person answers after a moment, not the instant a message arrives.
 REPLY_DELAY = (1, 2)
+# Seconds a message due at a set time of day waits at random first, so that the bot doesn't
+# post at the same minute every day.
+SPREAD = 600
 # For the coordinator the maintainer's other QQ plugins share, when it is there.
 GUARD_CONFIG = {
     "recovery_min_seconds": 60,

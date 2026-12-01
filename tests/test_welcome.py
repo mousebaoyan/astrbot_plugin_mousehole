@@ -1,3 +1,5 @@
+from conftest import defaults
+
 from mousehole.qq import at, fill, text
 from mousehole.welcome import GAP, MENTIONS, WAIT, Welcome, welcome_message
 
@@ -14,6 +16,12 @@ def test_the_template_ats_each_newcomer_and_names_the_forum():
         {"type": "at", "data": {"qq": "2"}},
         {"type": "text", "data": {"text": " 来到鼠群\n鼠洞：https://bbs.test"}},
     ]
+
+
+def test_the_default_welcome_ats_newcomers_without_a_link():
+    segments = welcome_message(defaults("welcome")["template"], [1], "https://bbs.test")
+    assert [s["data"]["qq"] for s in segments if s["type"] == "at"] == ["1"]
+    assert not any("http" in s["data"].get("text", "") for s in segments)
 
 
 def test_names_a_template_is_not_given_are_left_as_written():

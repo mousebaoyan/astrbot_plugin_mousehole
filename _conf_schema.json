@@ -295,7 +295,7 @@
         "description": "每天上午在群里发收录汇总",
         "type": "bool",
         "default": true,
-        "hint": "每天上午 9 点，每个群发一条：前一天收录的新帖子，@ 发帖人并附上链接，最多列 10 个。关掉后照常收录，汇总不发。"
+        "hint": "每天上午 9 点后随机几分钟，每个群发一条：前一天收录的新帖子的标题，最多列 10 个，末尾是论坛地址。关掉后照常收录，汇总不发。"
       },
       "summary": {
         "description": "收录汇总的话",
@@ -310,7 +310,7 @@
         "hint": "{n} 序号，如“1”；{at} 换成 @ 提问或发起讨论的人，和链接不要同时用；{kind} 讨论帖是“（讨论）”，问答帖是空的；{title} 帖子标题，如“预推免第一批和第二批能都报吗”；{url} 帖子链接，如 https://bbs.mousebaoyan.cn/t/42。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"
       },
       "summary_more": {
-        "description": "收录汇总超过 10 个时的最后一行",
+        "description": "收录汇总超过 10 个时接在列表后面的一行",
         "type": "text",
         "default": "还有 {count} 个",
         "hint": "接在列出的帖子后面。{count} 没列出的个数，如“3”。{forum} 是论坛地址，如 https://bbs.mousebaoyan.cn。"

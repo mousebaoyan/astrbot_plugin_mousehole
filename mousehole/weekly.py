@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import logging
+import random
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
@@ -14,7 +15,7 @@ from typing import Any
 
 from .files import write_file
 from .forum import Forum
-from .qq import QQ
+from .qq import QQ, SPREAD
 from .sync import Sync
 
 log = logging.getLogger("astrbot.plugin.astrbot_plugin_mousehole")
@@ -228,6 +229,7 @@ class Weekly:
             due = last_due(self.clock()) + 7 * 86400
             while (left := due - self.clock()) > 0:
                 await asyncio.sleep(min(left, 60))
+            await asyncio.sleep(random.uniform(0, SPREAD))
 
     async def post(self) -> None:
         """This week's poster to the groups not yet sent it, if it is still fresh."""

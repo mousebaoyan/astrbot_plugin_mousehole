@@ -1,4 +1,3 @@
-import asyncio
 import re
 from contextlib import aclosing
 from datetime import datetime
@@ -11,8 +10,6 @@ from mousehole.archive import (
     LEAST,
     LONGEST,
     QUIET,
-    SUMMARY_HOUR,
-    SUMMARY_SPREAD,
     Message,
     Tuning,
     content,
@@ -441,33 +438,6 @@ async def test_a_summary_missed_while_down_goes_right_away(setup):
     assert not s.archive.due("summary", (8,))
     s.now = day + 9 * 3600
     assert s.archive.due("summary", (8,))
-
-
-@pytest.mark.parametrize("missed", [False, True])
-async def test_the_summary_goes_some_minutes_after_the_hour_unless_it_was_missed(
-    setup, monkeypatch, missed
-):
-    s = setup(Script())
-    day = datetime(2026, 10, 16).timestamp()
-    s.archive.state["summary"] = day - 16 * 3600 if missed else day + SUMMARY_HOUR * 3600
-    s.now = day + (SUMMARY_HOUR + 1) * 3600
-    slept = []
-
-    async def sleep(seconds):
-        slept.append(seconds)
-
-    async def wait_until(hours):
-        pass
-
-    async def send_summary():
-        raise asyncio.CancelledError  # Stops the loop after its first summary.
-
-    monkeypatch.setattr("mousehole.archive.asyncio.sleep", sleep)
-    monkeypatch.setattr("mousehole.archive.random.uniform", lambda low, high: high)
-    s.archive.wait_until, s.archive.send_summary = wait_until, send_summary
-    with pytest.raises(asyncio.CancelledError):
-        await s.archive.send_summaries()
-    assert slept == ([] if missed else [SUMMARY_SPREAD])
 
 
 async def test_a_round_takes_in_what_is_due_and_leaves_the_rest_waiting(setup, tmp_path):

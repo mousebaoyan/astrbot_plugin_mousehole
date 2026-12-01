@@ -4,6 +4,7 @@ that can still be voted on, so that members come and vote (forum design §8.6)."
 import asyncio
 import json
 import logging
+import random
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 from .bounties import FIRST_SINCE, next_round
 from .files import write_file
 from .forum import Forum
-from .qq import QQ, fill, joined
+from .qq import QQ, SPREAD, fill, joined
 from .sync import Sync
 
 log = logging.getLogger("astrbot.plugin.astrbot_plugin_mousehole")
@@ -66,7 +67,8 @@ class Polls:
     async def run(self) -> None:
         # With the bounties, so the groups hear from the forum once in the evening.
         while True:
-            await self.sleep(next_round(self.clock()) - self.clock())
+            # Not at the same moment as the bounties either: each waits its own few minutes.
+            await self.sleep(next_round(self.clock()) - self.clock() + random.uniform(0, SPREAD))
             try:
                 await self.round()
             except Exception:

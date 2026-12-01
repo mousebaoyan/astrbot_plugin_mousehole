@@ -24,7 +24,7 @@ from . import judge
 from .files import append_line, write_file
 from .forum import Forum, ForumError
 from .llm import Truncated, Unavailable
-from .qq import at, fill, joined
+from .qq import SPREAD, at, fill, joined
 from .similar import Index
 
 # The logger AstrBot sets up for the plugin, which its handlers need the fields of.
@@ -73,9 +73,7 @@ LEAST = 20
 LONGEST = 3 * 3600
 BACKLOG = 150
 SUMMARY_HOUR = 9
-# Up to this many seconds after it, so that it doesn't go at the same minute every day.
-SUMMARY_SPREAD = 600
-# Threads a summary names, so that it @s few and doesn't flood the group.
+# Threads a summary names, so that it doesn't flood the group.
 SUMMARY_ITEMS = 10
 # Seconds before a round the LLM, the embedding model or the forum couldn't be had for, or a
 # summary that couldn't be sent, is tried again.
@@ -452,7 +450,7 @@ class Archive:
             # One missed while the plugin was down goes now.
             if not self.due("summary", (SUMMARY_HOUR,)):
                 await self.wait_until((SUMMARY_HOUR,))
-                await asyncio.sleep(random.uniform(0, SUMMARY_SPREAD))
+                await asyncio.sleep(random.uniform(0, SPREAD))
             while not await self.send_summary():
                 await asyncio.sleep(PAUSE)
             self.state["summary"] = self.clock()
@@ -1182,7 +1180,7 @@ class Archive:
 
 
 def summary_message(entries: list[dict], site: str, templates: dict[str, str]) -> list[dict]:
-    """The summary (design §8.8): each new thread's writer @ed with the thread. `templates`: the
+    """The summary (design §8.8): the new threads, by the default titles only. `templates`: the
     archive settings, with the summary's, each thread's and the line for the rest."""
     items = [
         fill(

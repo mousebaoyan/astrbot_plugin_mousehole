@@ -4,6 +4,7 @@ bounty (forum design §8.19); each evening the groups are told of the new ones."
 import asyncio
 import json
 import logging
+import random
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
@@ -12,7 +13,7 @@ from typing import Any
 
 from .files import write_file
 from .forum import Forum
-from .qq import QQ, fill, joined
+from .qq import QQ, SPREAD, fill, joined
 from .sync import Sync
 
 log = logging.getLogger("astrbot.plugin.astrbot_plugin_mousehole")
@@ -74,7 +75,7 @@ class Bounties:
 
     async def run(self) -> None:
         while True:
-            await self.sleep(next_round(self.clock()) - self.clock())
+            await self.sleep(next_round(self.clock()) - self.clock() + random.uniform(0, SPREAD))
             try:
                 await self.round()
             except Exception:
