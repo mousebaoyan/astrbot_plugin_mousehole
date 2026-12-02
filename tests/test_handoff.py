@@ -118,6 +118,15 @@ async def test_what_was_archived_offline_is_made_on_the_forum_once(tmp_path):
     assert [len(t.posts) for t in (old, new)] == [2, 2] and len(forum.threads) == 2
 
 
+async def test_stopped_with_a_later_write_done_before_an_earlier_the_import_does_the_rest(tmp_path):
+    forum, data = await handed_off(tmp_path)
+    # Threads go side by side, so the reply to yesterday's thread may be in before the new one.
+    (data / "forum" / "imported.jsonl").write_text(json.dumps({"line": 2, "ids": {}}) + "\n")
+    await import_journal(forum.client(), data)
+    old, new = sorted(forum.threads.values(), key=lambda t: t.created_at)
+    assert (len(old.posts), len(new.posts)) == (1, 2)
+
+
 async def test_writes_the_forum_turns_away_are_skipped_with_those_that_go_with_them(tmp_path):
     forum, data = await handed_off(tmp_path)
     forum.proxy_disabled.add(ASKER)

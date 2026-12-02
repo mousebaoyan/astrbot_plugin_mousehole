@@ -30,6 +30,9 @@ from tools.history import Patient, enroll, kind_of, organized, patiently, read_e
 
 # Floors the forum lists at a time.
 PAGE = 20
+# Threads imported side by side: a write takes the forum about 0.4 s, and it takes 600 floors a
+# minute from the bot.
+WORKERS = 8
 
 # What the one the package goes to reads first.
 README = """# 鼠群历史收录
@@ -198,36 +201,70 @@ async def import_(args: argparse.Namespace) -> None:
         print(f"  {why}: {count:,}", file=sys.stderr)
 
 
-async def import_journal(forum: Forum, data: Path) -> Counter[str]:
-    """The writes of the journal not imported yet made on the forum, in order; why those
-    skipped were, all told."""
-    journal = (data / "forum" / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+async def import_journal(forum: Forum, data: Path, workers: int = WORKERS) -> Counter[str]:
+    """The writes of the journal not imported yet made on the forum; why those skipped were,
+    all told. Those of a thread go in order, threads side by side: a write only ever needs
+    what was made in its own thread before it, but for the tags, all made first."""
+    journal = [
+        json.loads(line) for line in (data / "forum" / "journal.jsonl").open(encoding="utf-8")
+    ]
     # Each write imported, a line each: what the IDs made offline are on the forum, or why it
-    # was skipped. Stopped any time, the import goes on after the last.
+    # was skipped. Stopped any time, the import goes on with those not there.
     imported = data / "forum" / "imported.jsonl"
     ids: dict[int, int] = {}
+    done: set[int] = set()
     skipped: Counter[str] = Counter()
-    position = 0
     if imported.exists():
         for line in imported.read_text(encoding="utf-8").splitlines():
             record = json.loads(line)
             ids.update({int(k): v for k, v in record["ids"].items()})
-            position = record["line"] + 1
+            done.add(record["line"])
             if "skipped" in record:
                 skipped[record["skipped"]] += 1
-    for n, line in enumerate(journal[position:], position):
-        entry = json.loads(line)
-        record: dict = {"line": n}
-        try:
-            made = await patiently(partial(make, forum, entry, ids))
-            record["ids"] = made
-            ids.update(made)
-        except Skipped as e:
-            record |= {"ids": {}, "skipped": f"{kind_of(entry)}: {e}"}
-            skipped[record["skipped"]] += 1
-        append_line(imported, json.dumps(record, ensure_ascii=False))
-        if (n + 1) % 500 == 0:
-            print(f"{n + 1:,} of {len(journal):,} imported", file=sys.stderr)
+    tags: list[int] = []
+    threads: dict[int, list[int]] = {}
+    thread_of: dict[int, int] = {}
+    for n, entry in enumerate(journal):
+        match entry["path"].strip("/").split("/"):
+            case ["tags"]:
+                tags.append(n)
+                continue
+            case ["threads"]:
+                thread = entry["made"]["thread"]
+            case ["threads", number, *_]:
+                thread = int(number)
+            case ["posts", number, *_]:
+                # A floor on the forum before goes by itself: nothing else here needs it.
+                thread = thread_of.get(int(number), -int(number))
+        if "post" in entry["made"]:
+            thread_of[entry["made"]["post"]] = thread
+        threads.setdefault(thread, []).append(n)
+
+    async def run(lines: list[int]) -> None:
+        for n in lines:
+            if n in done:
+                continue
+            record: dict = {"line": n}
+            try:
+                made = await patiently(partial(make, forum, journal[n], ids))
+                record["ids"] = made
+                ids.update(made)
+            except Skipped as e:
+                record |= {"ids": {}, "skipped": f"{kind_of(journal[n])}: {e}"}
+                skipped[record["skipped"]] += 1
+            append_line(imported, json.dumps(record, ensure_ascii=False))
+            done.add(n)
+            if len(done) % 500 == 0:
+                print(f"{len(done):,} of {len(journal):,} imported", file=sys.stderr)
+
+    await run(tags)
+    queue = iter(threads.values())
+
+    async def worker() -> None:
+        for lines in queue:
+            await run(lines)
+
+    await asyncio.gather(*(worker() for _ in range(workers)))
     return skipped
 
 
