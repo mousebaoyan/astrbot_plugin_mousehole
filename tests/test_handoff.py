@@ -5,7 +5,8 @@ from conftest import GROUP, Script, embed
 
 from mousehole.archive import Tuning
 from mousehole.similar import Index
-from tools.fake_forum import FakeForum
+from tools import handoff
+from tools.fake_forum import FakeForum, error
 from tools.handoff import import_journal, quoted, take_snapshot
 from tools.history import archive_exports, read_exports
 from tools.replay import HISTORY_IDS
@@ -146,3 +147,20 @@ async def test_an_offline_run_goes_on_from_its_journal_with_the_same_ids(tmp_pat
     first.journaled(data / "forum" / "journal.jsonl")
     assert titles == {t.id: (t.title, [p.id for p in t.posts]) for t in first.threads.values()}
     assert len(titles) == 2
+
+
+async def test_a_write_the_forum_is_still_making_is_waited_for_not_skipped(tmp_path, monkeypatch):
+    forum, data = await handed_off(tmp_path)
+    monkeypatch.setattr(handoff, "IN_PROGRESS_WAIT", 0)
+    # Sent by an import stopped just then, the new thread is still being made the first time.
+    handle, busy = forum.handle, [True]
+
+    def still_making(request):
+        if request.method == "POST" and request.url.path.endswith("/threads") and busy.pop(0):
+            busy.append(False)
+            return error(409, "idempotency_in_progress")
+        return handle(request)
+
+    forum.handle = still_making
+    assert await import_journal(forum.client(), data) == {}
+    assert [len(t.posts) for t in forum.threads.values()] == [2, 2]

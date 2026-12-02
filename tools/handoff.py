@@ -33,6 +33,8 @@ PAGE = 20
 # Threads imported side by side: a write takes the forum about 0.4 s, and it takes 600 floors a
 # minute from the bot.
 WORKERS = 8
+# Seconds to wait for a write the forum is still making before asking again.
+IN_PROGRESS_WAIT = 10
 
 # What the one the package goes to reads first.
 README = """# 鼠群历史收录
@@ -314,6 +316,9 @@ async def make(forum: Forum, entry: dict, ids: dict[int, int]) -> dict[int, int]
                 break
             elif e.code == "tag_exists":
                 return {}
+            elif e.code == "idempotency_in_progress":
+                # The same write still being made, sent by an import stopped just then.
+                await asyncio.sleep(IN_PROGRESS_WAIT)
             elif e.status in (400, 403, 404, 409):
                 raise Skipped(e.code) from e
             else:
