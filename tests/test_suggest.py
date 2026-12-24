@@ -71,7 +71,7 @@ async def test_a_question_a_thread_answers_gets_it_at_once_and_not_again_soon():
     [(group, [quote, text])] = sent
     assert (group, quote) == (GROUP, {"type": "reply", "data": {"id": "1"}})
     assert text["data"]["text"] == (
-        "猜你想问：\n1. 预推免的第一批和第二批能都报吗\nhttps://forum.test/t/1"
+        "猜你想问：\n1. 预推免的第一批和第二批能都报吗\nhttps://forum.test/t/1/pass0001"
     )
     # Asked only about the question; told already, the thread is no candidate for a while.
     [(asks, _), (match, prompt)] = llm.prompts
@@ -183,7 +183,7 @@ async def test_the_reranker_picks_which_threads_go_to_the_llm_and_in_what_order(
     assert "C1." in prompt and "C2." not in prompt
     [(_, [_, text])] = sent
     _, second, _ = forum.threads
-    assert text["data"]["text"].endswith(f"https://forum.test/t/{second}")
+    assert text["data"]["text"].endswith(forum.address(second))
 
 
 async def test_threads_the_reranker_scores_low_or_a_question_asking_nothing_get_nothing():

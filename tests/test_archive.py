@@ -550,6 +550,14 @@ async def test_the_summary_names_each_new_thread_but_not_questions_asked_before(
     assert len(s.sent) == 1
 
 
+async def test_a_summary_with_links_has_the_forums_own(setup):
+    s = await asked(setup)
+    s.archive.templates = {**s.archive.templates, "summary_item": "{title} {url}"}
+    await s.archive.send_summary()
+    [(_, segments)] = s.sent
+    assert f"{QUESTION['title']} {s.forum.address(thread_of(s).id)}\n" in texts(segments)
+
+
 async def test_the_summary_waits_on_disk_and_names_the_ten_most_talked_about(setup):
     s = setup(Script())
     s.archive.remember(

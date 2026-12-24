@@ -737,7 +737,7 @@ class Archive:
             # Segments archived while it goes are for the next summary.
             count = len(entries)
             try:
-                heat: dict[int, int] = {}
+                threads: dict[int, dict] = {}
                 for e in entries[:count]:
                     try:
                         thread = await self.forum.call("GET", f"/threads/{e['thread']}")
@@ -746,11 +746,16 @@ class Archive:
                         if err.code not in ("thread_not_found", "thread_merged"):
                             raise
                         continue
-                    heat[e["thread"]] = thread["reply_count"] + thread["like_count"]
-                # The most talked about first: only the first few are named.
+                    threads[e["thread"]] = thread
+                # The most talked about first: only the first few are named. Their links are the
+                # forum's, which open for a week without logging in.
                 named = sorted(
-                    (e for e in entries[:count] if e["thread"] in heat),
-                    key=lambda e: -heat[e["thread"]],
+                    (
+                        {**e, "url": threads[e["thread"]]["url"]}
+                        for e in entries[:count]
+                        if e["thread"] in threads
+                    ),
+                    key=lambda e: -heat(threads[e["thread"]]),
                 )
                 if named:
                     await self.notify(group, summary_message(named, self.site, self.templates))
@@ -1179,6 +1184,10 @@ class Archive:
         return await self.thread_question(chat, names[same])
 
 
+def heat(thread: dict) -> int:
+    return thread["reply_count"] + thread["like_count"]
+
+
 def summary_message(entries: list[dict], site: str, templates: dict[str, str]) -> list[dict]:
     """The summary (design §8.8): the new threads, by the default titles only. `templates`: the
     archive settings, with the summary's, each thread's and the line for the rest."""
@@ -1189,7 +1198,7 @@ def summary_message(entries: list[dict], site: str, templates: dict[str, str]) -
             at=[at(e["user"])],
             kind="（讨论）" if e["kind"] == "discussion" else "",
             title=e["title"],
-            url=f"{site}/t/{e['thread']}",
+            url=e["url"],
             forum=site,
         )
         for i, e in enumerate(entries[:SUMMARY_ITEMS], 1)

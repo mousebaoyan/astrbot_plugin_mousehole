@@ -195,6 +195,7 @@ class Suggest:
                 {
                     "id": thread,
                     "title": t["title"],
+                    "url": t["url"],
                     "created": datetime.fromtimestamp(t["created_at"]).strftime("%Y-%m-%d"),
                     "source": source,
                     "posts": posts,
@@ -295,7 +296,7 @@ def suggestion(m: Message, threads: list[dict], site: str, templates: dict[str, 
             templates["suggest_item"],
             n=i,
             title=t["title"],
-            url=f"{site}/t/{t['id']}",
+            url=t["url"],
             forum=site,
         )
         for i, t in enumerate(threads, 1)

@@ -192,7 +192,12 @@ class FakeForum:
             "created_at": t.created_at,
             "locked": t.locked,
             "excerpt": re.sub(r"!\[\]\([^)]*\)", "", opening)[:100],
+            "url": self.address(t.id),
         }
+
+    def address(self, thread: int) -> str:
+        """With a pass at its end, as the forum's are for the bot: the plugin can't make one."""
+        return f"https://forum.test/t/{thread}/pass{thread:04}"
 
     def source_json(self, t: Thread) -> dict:
         board = next(b for b in self.boards if b["slug"] == t.board)
