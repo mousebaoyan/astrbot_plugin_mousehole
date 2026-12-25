@@ -105,7 +105,7 @@ async def handed_off(tmp_path):
 async def test_what_was_archived_offline_is_made_on_the_forum_once(tmp_path):
     forum, data = await handed_off(tmp_path)
     # The run follows yesterday's thread, which the morning quotes, as on the forum.
-    journal = (data / "forum" / "journal.jsonl").read_text().splitlines()
+    journal = (data / "forum" / "journal.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(journal) == 3
     assert await import_journal(forum.client(), data) == {}
     old, new = sorted(forum.threads.values(), key=lambda t: t.created_at)
