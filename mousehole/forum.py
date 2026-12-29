@@ -5,12 +5,19 @@ import gzip
 import json
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
-# Seconds before asking again while the forum restarts: refused, or its gateway answers 502 or
-# 503. Short, since a member may be waiting on the answer.
+# Seconds before asking again when the forum isn't reached or breaks off, or its gateway answers for
+# it. Short, since a member may be waiting on the answer.
 RETRY_WAITS = (1, 3, 10)
+# Seconds before work of the plugin's own that failed for all that is tried again.
+PAUSE = 600
+# What the forum's gateway answers for it while it restarts or doesn't answer in time.
+AWAY = (502, 503, 504)
+# The code for a request whose first sending, with the same key, isn't done yet.
+IN_PROGRESS = "idempotency_in_progress"
 
 
 class ForumError(Exception):
@@ -23,6 +30,11 @@ class ForumError(Exception):
         self.message = message
         self.details = details
 
+    @property
+    def passing(self) -> bool:
+        """Whether it says nothing of what was asked for, which may be asked again later."""
+        return self.status >= 500 or self.code == IN_PROGRESS
+
 
 class Forum:
     def __init__(self, url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
@@ -33,7 +45,9 @@ class Forum:
             base_url=url.rstrip("/") + "/api/v1",
             headers={"Authorization": f"Bearer {token}"},
             transport=transport,
-            timeout=30,
+            # At times the forum's line drops some connections whole: the next is worth more than a
+            # long wait for one.
+            timeout=httpx.Timeout(30, connect=10),
             trust_env=False,
         )
 
@@ -57,8 +71,9 @@ class Forum:
             headers["X-Act-As"] = f"qq:{act_as}"
         if operator is not None:
             headers["X-Operator"] = f"qq:{operator}"
-        if key is not None:
-            headers["Idempotency-Key"] = key
+        if method == "POST":
+            # Done once however often it is sent, with a key of the caller's across restarts too.
+            headers["Idempotency-Key"] = key or uuid4().hex
         content = None
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -76,11 +91,11 @@ class Forum:
                 if wait is None:
                     raise
             except httpx.TransportError:
-                # Maybe done but not answered: only reading, or what the key makes done once.
-                if wait is None or (method != "GET" and key is None):
+                # Maybe done but not answered. An edit would count twice; the others do not.
+                if wait is None or method == "PATCH":
                     raise
             else:
-                if res.status_code not in (502, 503) or wait is None:
+                if not later(res) or wait is None:
                     break
             await asyncio.sleep(wait)
         if res.status_code == 204:
@@ -95,7 +110,7 @@ class Forum:
         """Server-sent events as (id, type, data). The forum sends a comment every 20 seconds,
         so a minute without a line means the connection is gone."""
         headers = {"Last-Event-ID": str(last_id)}
-        timeout = httpx.Timeout(30, read=60)
+        timeout = httpx.Timeout(10, read=60)
         async with self.http.stream(
             "GET", path, params=params, headers=headers, timeout=timeout
         ) as res:
@@ -111,6 +126,12 @@ class Forum:
                 elif not line.startswith(":"):
                     name, _, value = line.partition(":")
                     event[name] = value.removeprefix(" ")
+
+
+def later(res: httpx.Response) -> bool:
+    """Whether the same request may be answered in a while: the forum restarts, or is still at it
+    from the time before."""
+    return res.status_code in AWAY or (res.status_code == 409 and error_of(res).code == IN_PROGRESS)
 
 
 def error_of(res: httpx.Response) -> ForumError:

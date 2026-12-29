@@ -2,6 +2,7 @@ import re
 from contextlib import aclosing
 from datetime import datetime
 
+import httpx
 import pytest
 from conftest import BOT, GROUP, Script, message
 
@@ -430,6 +431,70 @@ async def test_messages_missed_while_down_are_read_back_from_the_groups_history(
     assert asked == [(GROUP, None), (GROUP, 99)]
 
 
+async def test_pictures_that_could_not_be_copied_are_tried_again_by_the_historys_links(setup):
+    def picture(link):
+        return {"type": "image", "data": {"sub_type": 0, "url": f"https://gchat.qpic.cn/{link}"}}
+
+    def onebot(m, *links):
+        shown = [picture(link) for link in links]
+        said = {"message_id": m.id, "user_id": m.user, "time": m.time, "self_id": BOT}
+        return said | {"message": shown}
+
+    two = message(10, ASKER, segments=[picture("old-1"), picture("old-2")])
+    gone = message(11, ASKER, segments=[picture("old-3")])
+    fresh = [onebot(two, "new-1", "new-2"), onebot(gone, "new-3")]
+
+    async def history(group, before):
+        return fresh
+
+    s = setup(Script(), history=history)
+    forum = s.forum
+    forum.unreachable = {"https://gchat.qpic.cn/old-1", "https://gchat.qpic.cn/old-3"}
+    s.archive.state["since"][str(GROUP)] = message(10, 0).time
+    await s.archive.add(GROUP, two, BOT)
+    await s.archive.add(GROUP, gone, BOT)
+    path = s.archive.pending / f"{GROUP}.jsonl"
+    first, second = load(path)[0].uploads
+    assert first is None and second is not None
+
+    # Still out of reach, then not; the second message is taken back meanwhile.
+    forum.unreachable |= {"https://gchat.qpic.cn/new-1", "https://gchat.qpic.cn/new-3"}
+    await s.archive.catch_up()
+    assert load(path)[0].uploads == [None, second]
+    forum.unreachable.clear()
+    fresh.pop()
+    s.archive.recall(GROUP, 11)
+    s.archive.wait(GROUP, {"copied": 11, "uploads": ["/uploads/late.webp"]})
+    await s.archive.catch_up()
+    [kept] = load(path)
+    assert kept.uploads[0] is not None and kept.uploads[1] == second
+    copied = forum.uploads
+    await s.archive.catch_up()
+    assert forum.uploads == copied
+
+
+async def test_messages_wait_on_while_the_forum_cannot_be_reached(setup, monkeypatch):
+    class Stop(Exception):
+        pass
+
+    async def stop(seconds):
+        raise Stop
+
+    s = setup(Script())
+    for i in range(LEAST):
+        await s.archive.add(GROUP, message(i, ASKER, "聊"), BOT)
+    s.now = message(LEAST, 0).time + QUIET
+
+    async def out_of_reach(*_, **__):
+        raise httpx.ConnectTimeout("")
+
+    monkeypatch.setattr(s.archive.forum, "call", out_of_reach)
+    monkeypatch.setattr("mousehole.archive.asyncio.sleep", stop)
+    with pytest.raises(Stop):
+        await s.archive.work_batches()
+    assert len(load(s.archive.pending / f"{GROUP}.jsonl")) == LEAST
+
+
 async def test_a_summary_missed_while_down_goes_right_away(setup):
     s = setup(Script())
     day = datetime(2026, 10, 16).timestamp()
@@ -664,8 +729,8 @@ def test_a_picture_that_could_not_be_copied_shows_as_gone():
     picture = {"type": "image", "data": {"sub_type": 0}}
     gone = Message(1, ASKER, 0, [picture])
     assert content([gone], "[图片]") == {"markdown": "[图片已失效]"}
-    half = Message(2, ASKER, 0, [picture, picture], uploads=["/uploads/a.webp"])
-    assert content([half], "[图片]和[图片]") == {"markdown": "![](/uploads/a.webp)和[图片已失效]"}
+    half = Message(2, ASKER, 0, [picture, picture], uploads=[None, "/uploads/b.webp"])
+    assert content([half], "[图片]和[图片]") == {"markdown": "[图片已失效]和![](/uploads/b.webp)"}
 
 
 async def test_replies_are_posted_in_the_order_they_were_said(setup):

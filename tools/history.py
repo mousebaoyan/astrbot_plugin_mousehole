@@ -30,7 +30,6 @@ from mousehole.archive import (
     Complete,
     Message,
     Tuning,
-    is_sticker,
     load,
     shown_text,
     unavailable,
@@ -191,15 +190,13 @@ def take_over(runs: list[Run], work: list[Batch], done: set[str]) -> Run | None:
 
 async def upload(forum: Forum, m: Message, pictures: dict[str, Path]) -> None:
     """Its pictures copied to the forum from the export, those the export kept."""
-    for s in m.segments:
+    for s in m.pictures:
         path = pictures.get((s["data"].get("md5") or "").lower())
-        if s["type"] != "image" or is_sticker(s) or path is None:
-            continue
         try:
-            url = await patiently(partial(upload_picture, forum, path, m.user))
+            url = path and await patiently(partial(upload_picture, forum, path, m.user))
         except ForumError as e:
             log.warning("A picture in message %s could not be copied: %s", m.id, e)
-            continue
+            url = None
         m.uploads.append(url)
 
 

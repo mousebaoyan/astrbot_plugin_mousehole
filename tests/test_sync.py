@@ -4,8 +4,8 @@ import json
 import httpx
 import pytest
 
-from mousehole.forum import Forum
-from mousehole.sync import Sync, delta
+from mousehole.forum import PAUSE, Forum
+from mousehole.sync import FULL_EVERY, Sync, delta
 
 GROUP = 100200300
 
@@ -80,6 +80,31 @@ async def test_a_full_sync_sends_the_cached_list_with_when_members_were_last_see
     assert path == f"/api/v1/bot/groups/{GROUP}/members"
     assert [m["last_sent_time"] for m in body["members"]] == [300, 500]
     assert info["group_name"] == "鼠群" and info["observed_at"] == body["observed_at"]
+
+
+async def test_a_sync_the_forum_was_out_of_reach_for_is_done_again_within_minutes(monkeypatch):
+    class Stop(Exception):
+        pass
+
+    waited = []
+
+    async def wait(seconds):
+        waited.append(seconds)
+        if len(waited) == 2:
+            raise Stop
+
+    monkeypatch.setattr("mousehole.sync.asyncio.sleep", wait)
+    troubles = [httpx.ConnectTimeout("")]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if troubles:
+            raise troubles.pop()
+        return httpx.Response(200, json={"items": []})
+
+    forum = Forum("http://forum.test", "t", httpx.MockTransport(handle))
+    with pytest.raises(Stop):
+        await Sync(forum, FakeQQ([])).run()
+    assert waited == [PAUSE, FULL_EVERY]
 
 
 async def test_a_newcomer_comes_with_their_cached_record():

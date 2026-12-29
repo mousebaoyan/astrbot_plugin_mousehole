@@ -13,7 +13,7 @@ import httpx
 
 from .archive import Archive
 from .files import write_file
-from .forum import Forum, ForumError
+from .forum import AWAY, Forum, ForumError
 from .qq import QQ, at, fill, joined, text
 from .sync import Sync
 
@@ -147,10 +147,15 @@ class Events:
             failures += 1
 
     async def handle(self, kind: str, data: dict[str, Any], at: float) -> None:
-        """One event; what goes wrong with it is logged and the stream goes on."""
+        """One event; what goes wrong with it is logged and the stream goes on, unless it is that
+        the forum can't be reached: then the event is had again with the next connection."""
         try:
             await self.act(kind, data, at)
-        except Exception:
+        except Exception as e:
+            if isinstance(e, httpx.TransportError) or (
+                isinstance(e, ForumError) and e.status in AWAY
+            ):
+                raise
             log.exception("Handling a %s event failed", kind)
 
     async def act(self, kind: str, data: dict[str, Any], at: float) -> None:

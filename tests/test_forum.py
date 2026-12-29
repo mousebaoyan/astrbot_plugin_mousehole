@@ -4,7 +4,8 @@ import httpx
 import pytest
 
 from mousehole import forum as forum_module
-from mousehole.forum import Forum
+from mousehole.archive import unavailable
+from mousehole.forum import IN_PROGRESS, Forum
 
 
 @pytest.fixture
@@ -13,12 +14,15 @@ def waits(monkeypatch):
 
 
 def forum(*troubles):
-    """A fake forum answering with these in turn, then 200; keeps the methods it was sent."""
+    """A fake forum answering with these in turn, then 200; keeps the methods and keys sent."""
     sent, left = [], list(troubles)
 
     def handle(request: httpx.Request) -> httpx.Response:
-        sent.append(request.method)
+        sent.append((request.method, request.headers.get("Idempotency-Key")))
         trouble = left.pop(0) if left else 200
+        if trouble == IN_PROGRESS:
+            error = {"code": IN_PROGRESS, "message": "同一请求正在处理"}
+            return httpx.Response(409, json={"error": error})
         if isinstance(trouble, int):
             return httpx.Response(trouble, json={"ok": True})
         raise trouble
@@ -29,18 +33,33 @@ def forum(*troubles):
 async def test_a_forum_restarting_is_asked_again(waits):
     f, sent = forum(httpx.ConnectError("refused"), 502)
     assert await f.call("POST", "/tags", body={}) == {"ok": True}
-    assert sent == ["POST"] * 3
+    assert [method for method, _ in sent] == ["POST"] * 3
 
 
-async def test_what_may_have_been_done_is_sent_again_only_with_a_key_or_for_reading(waits):
+async def test_what_may_have_been_done_is_sent_again_under_the_same_key_but_no_edit_is(waits):
+    f, sent = forum(httpx.ReadError("reset"))
+    assert await f.call("POST", "/threads", key="k") == {"ok": True}
+    assert sent == [("POST", "k")] * 2
+    f, sent = forum(httpx.ReadError("reset"))
+    assert await f.call("POST", "/tags", body={}) == {"ok": True}
+    [(_, first), (_, second)] = sent
+    assert first is not None and first == second
+    f, sent = forum(httpx.ReadError("reset"))
+    assert await f.call("GET", "/threads") == {"ok": True}
     f, sent = forum(httpx.ReadError("reset"))
     with pytest.raises(httpx.ReadError):
-        await f.call("POST", "/tags", body={})
-    for call in ({"key": "k"}, {}):
-        f, sent = forum(httpx.ReadError("reset"))
-        method = "POST" if call else "GET"
-        assert await f.call(method, "/threads", **call) == {"ok": True}
-        assert len(sent) == 2
+        await f.call("PATCH", "/posts/1", body={})
+
+
+async def test_one_still_being_done_from_the_time_before_is_waited_for(waits):
+    f, sent = forum(httpx.ReadTimeout(""), IN_PROGRESS)
+    assert await f.call("POST", "/threads", key="k") == {"ok": True}
+    assert len(sent) == 3
+    f, sent = forum(*[IN_PROGRESS] * 3)
+    with pytest.raises(forum_module.ForumError) as raised:
+        await f.call("POST", "/threads", key="k")
+    # The segment it is for is kept, not dropped.
+    assert unavailable(raised.value)
 
 
 async def test_the_forum_down_for_long_fails_in_the_end(waits):

@@ -13,8 +13,10 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from .files import write_file
-from .forum import Forum
+from .forum import PAUSE, Forum, ForumError
 from .qq import QQ, SPREAD
 from .sync import Sync
 
@@ -224,6 +226,13 @@ class Weekly:
         while True:
             try:
                 await self.post()
+            except (ForumError, httpx.HTTPError) as e:
+                # Before anything was sent. Asked again the same evening, as the next is a week
+                # away, but not into the night.
+                log.warning("The weekly poster has nothing from the forum: %r", e)
+                if datetime.fromtimestamp(self.clock()).hour >= HOUR:
+                    await asyncio.sleep(PAUSE)
+                    continue
             except Exception:
                 log.exception("Posting the weekly poster failed")
             due = last_due(self.clock()) + 7 * 86400

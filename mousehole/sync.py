@@ -5,7 +5,9 @@ import logging
 import time
 from typing import Any
 
-from .forum import Forum
+import httpx
+
+from .forum import PAUSE, Forum, ForumError
 from .qq import QQ
 
 log = logging.getLogger("astrbot.plugin.astrbot_plugin_mousehole")
@@ -82,6 +84,11 @@ class Sync:
                 await self.refresh_groups()
                 for group in self.groups if self.members else []:
                     await self.full(group)
+            except (ForumError, httpx.HTTPError) as e:
+                # Whoever joined meanwhile can't log in till then.
+                log.warning("Member sync waits %d minutes: %r", PAUSE // 60, e)
+                await asyncio.sleep(PAUSE)
+                continue
             except Exception:
                 log.exception("Member sync failed")
             await asyncio.sleep(FULL_EVERY)

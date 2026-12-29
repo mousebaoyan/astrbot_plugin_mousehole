@@ -101,6 +101,42 @@ async def test_events_are_caught_up_then_streamed_and_the_cursor_kept(tmp_path, 
     assert json.loads(state.read_text()) == {"cursor": 9}
 
 
+@pytest.mark.parametrize("trouble", [httpx.ConnectTimeout(""), 502, 504])
+async def test_an_event_the_forum_was_out_of_reach_for_is_had_again(tmp_path, monkeypatch, trouble):
+    activated = {"type": "member.activated", "data": {"user": {"qq": 123}}, "created_at": 0}
+    bios = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal bios
+        path = request.url.path.removeprefix("/api/v1")
+        if path == "/bot/users/qq:123/bio":
+            bios += 1
+            if bios == 1 and isinstance(trouble, Exception):
+                raise trouble
+            return httpx.Response(trouble if bios == 1 else 204)
+        if path == "/bot/events":
+            raise httpx.ConnectError("gone")
+        after = int(request.url.params["after"])
+        return httpx.Response(200, json={"items": [{"id": 6} | activated] if after < 6 else []})
+
+    waited = []
+
+    async def wait(seconds):
+        waited.append(json.loads(state.read_text())["cursor"])
+        if len(waited) == 2:
+            raise Stop
+
+    monkeypatch.setattr(events.asyncio, "sleep", wait)
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"cursor": 5}))
+    forum = Forum("http://forum.test", "t", httpx.MockTransport(handle))
+    with pytest.raises(Stop):
+        await Events(
+            forum, FakeQQ(), None, state, lottery=[], badges=True, bio=True, archive=None, **WORDING
+        ).run()
+    assert (bios, waited) == (2, [5, 6])
+
+
 async def test_an_expired_cursor_goes_on_from_the_latest_event(tmp_path, monkeypatch):
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.params.get("after") == "5":

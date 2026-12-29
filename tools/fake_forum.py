@@ -89,6 +89,8 @@ class FakeForum:
         # Whether the token may make tags.
         self.moderate = True
         self.uploads = 0
+        # Links to pictures the forum can't get from QQ.
+        self.unreachable: set[str] = set()
         self.ids = 0
         # Each thread's bigrams, as /search/similar compares them, made again once it changes.
         self.words: dict[int, set[str]] = {}
@@ -344,6 +346,8 @@ class FakeForum:
                 self.uploads += 1
                 return httpx.Response(201, json={"url": f"/uploads/00/{self.uploads:064x}.webp"})
             case "POST", ["uploads", "fetch"]:
+                if body["url"] in self.unreachable:
+                    return error(502, "fetch_failed")
                 self.uploads += 1
                 return httpx.Response(201, json={"url": f"/uploads/00/{self.uploads:064x}.webp"})
         raise AssertionError(f"fake forum: no route for {method} {path}")

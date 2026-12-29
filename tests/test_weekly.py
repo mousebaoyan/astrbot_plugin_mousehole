@@ -3,7 +3,7 @@ from datetime import datetime
 import httpx
 import pytest
 
-from mousehole.forum import Forum
+from mousehole.forum import PAUSE, Forum
 from mousehole.weekly import MENTIONS, Weekly, last_due, mention_message, poster_html
 
 GROUP = 100200300
@@ -131,3 +131,44 @@ async def test_the_poster_goes_once_to_each_group_and_not_for_an_empty_or_stale_
     now["t"] = sunday + 14 * 86400
     await weekly(qq).post()
     assert len(qq.sent) == 2
+
+
+async def test_the_poster_waits_for_a_forum_out_of_reach_rather_than_for_the_next_week(
+    tmp_path, monkeypatch
+):
+    class Stop(Exception):
+        pass
+
+    troubles = [httpx.ConnectTimeout("")]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if troubles:
+            raise troubles.pop()
+        return httpx.Response(200, json=stats(1))
+
+    async def render(page: str) -> bytes:
+        return b"jpeg"
+
+    waited = []
+
+    async def wait(seconds):
+        waited.append(seconds)
+        if len(waited) == 2:
+            raise Stop
+
+    monkeypatch.setattr("mousehole.weekly.asyncio.sleep", wait)
+    qq = FakeQQ()
+    weekly = Weekly(
+        Forum("http://forum.test", "t", httpx.MockTransport(handle)),
+        qq,
+        type("Sync", (), {"groups": [GROUP], "roster": {}})(),
+        tmp_path / "weekly.json",
+        groups=[],
+        site="https://bbs.test",
+        render=render,
+        clock=lambda: datetime(2026, 10, 18, 20, 5).timestamp(),
+    )
+    with pytest.raises(Stop):
+        await weekly.run()
+    assert waited[0] == PAUSE
+    assert qq.sent == [(GROUP, f"album-{GROUP}"), (GROUP, "text")]

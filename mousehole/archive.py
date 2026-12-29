@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ import httpx
 
 from . import judge
 from .files import append_line, write_file
-from .forum import Forum, ForumError
+from .forum import PAUSE, Forum, ForumError
 from .llm import Truncated, Unavailable
 from .qq import SPREAD, at, fill, joined
 from .similar import Index
@@ -75,9 +76,6 @@ BACKLOG = 150
 SUMMARY_HOUR = 9
 # Threads a summary names, so that it doesn't flood the group.
 SUMMARY_ITEMS = 10
-# Seconds before a round the LLM, the embedding model or the forum couldn't be had for, or a
-# summary that couldn't be sent, is tried again.
-PAUSE = 600
 NEW_TAGS_PER_DAY = 10
 # Seconds between pages of a group's history read back, as a person scrolling up.
 HISTORY_GAP = 1
@@ -136,7 +134,7 @@ def unavailable(e: Exception) -> bool:
     is tried again later, not lost (design §8.2)."""
     # 401 is the bot token turned away, for every call alike.
     return isinstance(e, Unavailable | httpx.TransportError) or (
-        isinstance(e, ForumError) and (e.status == 401 or e.status >= 500)
+        isinstance(e, ForumError) and (e.status == 401 or e.passing)
     )
 
 
@@ -192,8 +190,9 @@ class Message:
     user: int
     time: float
     segments: list[dict]
-    # Where its pictures are on the forum, copied there as it came.
-    uploads: list[str] = field(default_factory=list)
+    # Where each of its pictures is on the forum, copied there as it came; None for one that
+    # couldn't be yet.
+    uploads: list[str | None] = field(default_factory=list)
     # Its number in the group, which the models refer to it by.
     number: int = 0
     floor: Floor | None = None
@@ -210,6 +209,10 @@ class Message:
     @property
     def quoted(self) -> int | None:
         return next((int(s["data"]["id"]) for s in self.segments if s["type"] == "reply"), None)
+
+    @property
+    def pictures(self) -> list[dict]:
+        return [s for s in self.segments if s["type"] == "image" and not is_sticker(s)]
 
     @property
     def pictures_only(self) -> bool:
@@ -243,6 +246,9 @@ def load(path: Path) -> list[Message]:
             continue
         if "recall" in record:
             messages.pop(record["recall"], None)
+        elif "copied" in record:
+            if (m := messages.get(record["copied"])) is not None:
+                m.uploads = record["uploads"]
         else:
             messages[record["id"]] = Message(**record)
     # Pictures copied as a message came may have put it after a later one.
@@ -254,9 +260,13 @@ def content(messages: list[Message], body: str) -> dict:
     where it kept the [图片] the LLM was shown for them, and the rest after it. Those that
     couldn't be copied show as the forum shows a picture gone, so a floor of only them is still
     posted, and the floors that answer it with it."""
-    copied = [f"![]({u})" for m in messages for u in m.uploads]
-    shown = sum(s["type"] == "image" and not is_sticker(s) for m in messages for s in m.segments)
-    pictures = iter(copied + ["[图片已失效]"] * (shown - len(copied)))
+    pictures = iter(
+        [
+            f"![]({upload})" if upload else "[图片已失效]"
+            for m in messages
+            for _, upload in zip_longest(m.pictures, m.uploads)
+        ]
+    )
     body = re.sub(r"\[图片\]", lambda _: next(pictures, ""), body)
     return {"markdown": "\n\n".join([body, *pictures])}
 
@@ -385,20 +395,31 @@ class Archive:
             self.save_state()
         if not worth(m, bot, self.prefixes):
             return False
-        for s in m.segments:
-            if s["type"] != "image" or is_sticker(s) or not s["data"].get("url"):
-                continue
-            try:
-                picture = {"url": s["data"]["url"]}
-                stored = await self.forum.call(
-                    "POST", "/uploads/fetch", body=picture, act_as=m.user
-                )
-            except (ForumError, httpx.HTTPError) as e:
-                log.warning("A picture in message %s could not be copied: %s", m.id, e)
-                continue
-            m.uploads.append(stored["url"])
+        m.uploads = [await self.copied(m, picture) for picture in m.pictures]
         self.wait(group, m.record())
         return True
+
+    async def copied(self, m: Message, picture: dict) -> str | None:
+        """Where the picture is on the forum now; None when it couldn't be copied there."""
+        if not picture["data"].get("url"):
+            return None
+        try:
+            body = {"url": picture["data"]["url"]}
+            stored = await self.forum.call("POST", "/uploads/fetch", body=body, act_as=m.user)
+        except (ForumError, httpx.HTTPError) as e:
+            log.warning("A picture in message %s could not be copied: %r", m.id, e)
+            return None
+        return stored["url"]
+
+    async def copy_again(self, group: int, m: Message, now: Message) -> None:
+        """Those of a waiting message's pictures that couldn't be copied, by the links the group's
+        history has for them `now`: the ones it came with expire."""
+        uploads = list(m.uploads)
+        for i, picture in enumerate(now.pictures[: len(uploads)]):
+            uploads[i] = uploads[i] or await self.copied(m, picture)
+        if uploads != m.uploads:
+            # Not the whole message, which may have been taken back meanwhile.
+            self.wait(group, {"copied": m.id, "uploads": uploads})
 
     def recall(self, group: int, message_id: int) -> None:
         """Someone took back their own message: left out unless archived already (design
@@ -423,9 +444,10 @@ class Archive:
         while True:
             try:
                 await self.catch_up()
-                self.start_round()
-                if any(self.batches.glob("*.jsonl")):
+                if self.due_round() or any(self.batches.glob("*.jsonl")):
+                    # Before anything is taken in: what waits has its pictures tried again.
                     await self.ready()
+                    self.start_round()
                     async for report in self.batch():
                         # What the LLM wrote stays out of the logs: it is the members' words.
                         tokens = sum(c["input_tokens"] + c["output_tokens"] for c in report["llm"])
@@ -466,7 +488,8 @@ class Archive:
 
     async def catch_up(self) -> None:
         """Messages the plugin didn't hear, while it or AstrBot was down or cut off from NapCat,
-        read back from each group's history since its last round took in (design §8.1)."""
+        read back from each group's history since its last round took in, and pictures that
+        couldn't be copied tried again (design §8.1)."""
         if self.history is None:
             return
         for key, since in self.state["since"].items():
@@ -474,8 +497,9 @@ class Archive:
             path = self.pending / f"{group}.jsonl"
             kept = load(path) if path.exists() else []
             # By ID, and by who and when as well, should the history's IDs not be the events'.
-            heard = {m.id for m in kept} | {(m.user, int(m.time)) for m in kept}
+            heard = {key: m for m in kept for key in (m.id, (m.user, int(m.time)))}
             missed: dict[int, dict] = {}
+            lacking: dict[int, tuple[Message, dict]] = {}
             before = None
             read = 0
             oldest = self.clock()
@@ -487,9 +511,12 @@ class Archive:
                     read += len(page)
                     oldest = page[0]["time"]
                     for r in page:
-                        said = (r["user_id"], int(r["time"]))
-                        if r["time"] > since and not {r["message_id"], said} & heard:
-                            missed[r["message_id"]] = r
+                        m = heard.get(r["message_id"]) or heard.get((r["user_id"], int(r["time"])))
+                        if m is None:
+                            if r["time"] > since:
+                                missed[r["message_id"]] = r
+                        elif None in m.uploads:
+                            lacking[m.id] = (m, r)
                     if page[0]["time"] <= since or page[0]["message_id"] == before:
                         break
                     before = page[0]["message_id"]
@@ -497,6 +524,8 @@ class Archive:
             except Exception:
                 # The round goes on with what was heard and what was read back so far.
                 log.exception("Reading the history of group %s failed", group)
+            for m, r in lacking.values():
+                await self.copy_again(group, m, Message.from_onebot(r))
             added = [
                 await self.add(group, Message.from_onebot(r), r["self_id"])
                 for r in sorted(missed.values(), key=lambda r: r["time"])
@@ -528,6 +557,9 @@ class Archive:
         boards = (await self.forum.call("GET", "/boards"))["items"]
         self.boards = [b for b in boards if b["post_role"] == "user"]
         self.tags = [t["name"] for t in (await self.forum.call("GET", "/tags"))["items"]]
+
+    def due_round(self) -> bool:
+        return any(to_take(load(path), self.clock()) for path in self.pending.glob("*.jsonl"))
 
     def start_round(self, everything: bool = False) -> None:
         """Each group's waiting messages that are due, or all of them, to be archived now; the
