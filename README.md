@@ -38,7 +38,7 @@ https://bbs.mousebaoyan.cn
 ```text
 [引用：预推免第一批和第二批能都报吗]
 你问的「预推免第一批和第二批能都报吗」在鼠洞上有 2 条新回答：
-https://bbs.mousebaoyan.cn/t/42?floor=5
+https://bbs.mousebaoyan.cn/t/42/k3Xw9PqL?floor=5
 ```
 
 ```text
@@ -48,7 +48,7 @@ https://bbs.mousebaoyan.cn/t/42?floor=5
 共 25 人参与
 ```
 
-@ 人的消息不带链接，带链接的不 @（"猜你想问"和新回答提醒靠引用回复提问的人），免得像群发广告。定时发的消息到点后随机等几分钟再发。
+@ 人的消息不带链接，带链接的不 @（"猜你想问"和新回答提醒靠引用回复提问的人），免得像群发广告。帖子的链接由论坛签发，末尾带通行码，7 天内不用登录就能打开这一个帖子。定时发的消息到点后随机等几分钟再发。
 
 每周日 20 点，周榜排成一张图片，传进群相册：
 
@@ -147,7 +147,8 @@ uv run ruff format .          # 格式化
 
 ## 相关项目
 
-- [鼠洞](https://github.com/mousebaoyan/mousehole)：四非计算机保研鼠群的论坛，本插件连接的对象
+- [鼠洞](https://github.com/mousebaoyan/mousehole)：鼠群的论坛，本插件连接的对象
+- [鼠兜](https://github.com/mousebaoyan/mousepocket)：鼠群的安卓 App，在手机上看插件收录的讨论
 - [鼠群官网](https://mousebaoyan.cn/)（[源码](https://github.com/mousebaoyan/mousebaoyan.github.io)）
 
 ## 许可证
