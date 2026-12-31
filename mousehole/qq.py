@@ -116,7 +116,7 @@ class QQ:
             online = True
         else:
             return False
-        recovered = online and (connected or self.status is not True)
+        recovered = online and (connected or self.status is False)
         self.status = online
         if recovered:
             self.read_after = time.monotonic() + 60

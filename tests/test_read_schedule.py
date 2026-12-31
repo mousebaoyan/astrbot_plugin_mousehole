@@ -186,6 +186,9 @@ async def test_heartbeat_blocks_remote_reads_until_recovery_wait(monkeypatch):
     platform = SimpleNamespace(bot=bot, meta=lambda: SimpleNamespace(name="aiocqhttp", id="p"))
     qq = QQ(SimpleNamespace(get_insts=lambda: [platform]), "p")
     monkeypatch.setattr("mousehole.qq.time.monotonic", lambda: now[0])
+    # Reloading an already online plugin must not repeat its startup sweep at the first heartbeat.
+    assert not qq.observe({"meta_event_type": "heartbeat", "status": {"online": True}})
+    assert qq.ready()
     qq.observe({"meta_event_type": "heartbeat", "status": {"online": False}})
     with pytest.raises(ConnectionError):
         await qq.call("get_group_member_list", group_id=GROUP)
