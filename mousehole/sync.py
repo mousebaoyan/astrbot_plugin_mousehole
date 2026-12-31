@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -12,7 +13,8 @@ from .qq import QQ
 
 log = logging.getLogger("astrbot.plugin.astrbot_plugin_mousehole")
 
-FULL_EVERY = 3600
+FULL_EVERY = 6 * 3600
+CHECK_EVERY = 60
 
 
 def delta(notice: dict[str, Any]) -> dict[str, Any] | None:
@@ -39,9 +41,20 @@ def delta(notice: dict[str, Any]) -> dict[str, Any] | None:
 
 
 class Sync:
-    def __init__(self, forum: Forum, qq: QQ, *, members: bool = True):
+    def __init__(
+        self,
+        forum: Forum,
+        qq: QQ,
+        *,
+        members: bool = True,
+        available: Callable[[], bool] = lambda: True,
+        clock: Callable[[], float] = time.time,
+    ):
         self.forum = forum
         self.qq = qq
+        self.available = available
+        self.clock = clock
+        self.next_full = 0.0
         # Off, only the list of synced groups is kept current, which the rest goes by.
         self.members = members
         # Synced groups, the primary one first.
@@ -80,6 +93,10 @@ class Sync:
 
     async def run(self) -> None:
         while True:
+            if not self.available() or self.clock() < self.next_full:
+                await asyncio.sleep(CHECK_EVERY)
+                continue
+            self.next_full = self.clock() + FULL_EVERY
             try:
                 await self.refresh_groups()
                 for group in self.groups if self.members else []:
@@ -87,11 +104,16 @@ class Sync:
             except (ForumError, httpx.HTTPError) as e:
                 # Whoever joined meanwhile can't log in till then.
                 log.warning("Member sync waits %d minutes: %r", PAUSE // 60, e)
+                self.next_full = self.clock() + PAUSE
                 await asyncio.sleep(PAUSE)
                 continue
             except Exception:
                 log.exception("Member sync failed")
-            await asyncio.sleep(FULL_EVERY)
+                self.next_full = self.clock() + PAUSE
+            await asyncio.sleep(CHECK_EVERY)
+
+    def request_full(self) -> None:
+        self.next_full = 0.0
 
     async def notice(self, notice: dict[str, Any]) -> None:
         group = notice.get("group_id")

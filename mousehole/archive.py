@@ -38,6 +38,7 @@ Notify = Callable[[int, list[dict]], Awaitable[None]]
 # (group, a message's ID or None for the latest): the OneBot messages of the group's history up
 # to it, as NapCat's get_group_msg_history gives them
 History = Callable[[int, int | None], Awaitable[list[dict]]]
+Refresh = Callable[[int, int], Awaitable[dict | None]]
 
 
 @dataclass
@@ -66,6 +67,8 @@ ORGANIZE_BEFORE = 20
 KEPT = 1000
 # Seconds between looks at the messages waiting.
 ROUND = 600
+# History repairs transport gaps; live messages still enter every processing round.
+HISTORY_EVERY = 6 * 3600
 # A group's waiting messages are taken in once it has been QUIET for that many seconds, if
 # LEAST of them wait or the first has waited LONGEST: a few don't make a call of their own. At
 # BACKLOG, with the talk going on, those up to a lull are (design §8.1).
@@ -340,6 +343,8 @@ class Archive:
         templates: dict[str, str],
         notify: Notify | None = None,
         history: History | None = None,
+        refresh: Refresh | None = None,
+        available: Callable[[], bool] = lambda: True,
         tuning: Tuning | None = None,
         clock: Callable[[], float] = time.time,
     ):
@@ -351,6 +356,10 @@ class Archive:
         self.templates = templates
         self.notify = notify
         self.history = history
+        self.refresh = refresh
+        self.available = available
+        self.next_history = 0.0
+        self.history_failures = 0
         self.complete = complete
         self.index = index
         self.tuning = tuning or Tuning()
@@ -360,6 +369,8 @@ class Archive:
         self.batches = data / "batch"
         self.pending.mkdir(parents=True, exist_ok=True)
         self.batches.mkdir(exist_ok=True)
+        self.heard = data / "heard"
+        self.heard.mkdir(exist_ok=True)
         self.summary_file = data / "summary.json"
         # What the next summary in each group names.
         self.summary: dict[int, list[dict]] = {}
@@ -372,6 +383,7 @@ class Archive:
         self.state: dict[str, Any] = {"since": {}, "summary": clock()}
         if self.state_file.exists():
             self.state = json.loads(self.state_file.read_text(encoding="utf-8"))
+        self.state.setdefault("history_since", dict(self.state["since"]))
         self.chats: dict[int, Chat] = {}
         self.boards: list[dict] = []
         self.tags: list[str] = []
@@ -392,11 +404,15 @@ class Archive:
         expire within hours (design §8.1). False for one not worth keeping."""
         if str(group) not in self.state["since"]:
             self.state["since"][str(group)] = self.clock()
+            self.state["history_since"][str(group)] = self.clock()
             self.save_state()
         if not worth(m, bot, self.prefixes):
+            append_line(self.heard / f"{group}.jsonl", json.dumps([m.id, m.user, m.time]))
             return False
         m.uploads = [await self.copied(m, picture) for picture in m.pictures]
         self.wait(group, m.record())
+        # Persist the content before its receipt: interruption must leave it repairable.
+        append_line(self.heard / f"{group}.jsonl", json.dumps([m.id, m.user, m.time]))
         return True
 
     async def copied(self, m: Message, picture: dict) -> str | None:
@@ -443,7 +459,18 @@ class Archive:
         # A round a restart broke off is gone on with first.
         while True:
             try:
-                await self.catch_up()
+                if not self.available():
+                    await asyncio.sleep(ROUND)
+                    continue
+                if self.clock() >= self.next_history:
+                    self.next_history = self.clock() + HISTORY_EVERY
+                    if await self.catch_up():
+                        self.history_failures = 0
+                    else:
+                        self.history_failures += 1
+                        self.next_history = self.clock() + min(
+                            ROUND * 2 ** min(self.history_failures - 1, 6), HISTORY_EVERY
+                        )
                 if self.due_round() or any(self.batches.glob("*.jsonl")):
                     # Before anything is taken in: what waits has its pictures tried again.
                     await self.ready()
@@ -486,18 +513,35 @@ class Archive:
     def save_state(self) -> None:
         write_file(self.state_file, json.dumps(self.state))
 
-    async def catch_up(self) -> None:
+    def request_history(self) -> None:
+        self.next_history = 0.0
+        self.history_failures = 0
+
+    async def catch_up(self) -> bool:
         """Messages the plugin didn't hear, while it or AstrBot was down or cut off from NapCat,
         read back from each group's history since its last round took in, and pictures that
         couldn't be copied tried again (design §8.1)."""
         if self.history is None:
-            return
-        for key, since in self.state["since"].items():
+            return True
+        complete = True
+        for key, since in list(self.state["since"].items()):
             group = int(key)
+            since = self.state["history_since"].get(key, since)
+            until = int(self.clock())
             path = self.pending / f"{group}.jsonl"
             kept = load(path) if path.exists() else []
             # By ID, and by who and when as well, should the history's IDs not be the events'.
             heard = {key: m for m in kept for key in (m.id, (m.user, int(m.time)))}
+            receipt_file = self.heard / f"{group}.jsonl"
+            receipts = (
+                [json.loads(line) for line in receipt_file.read_text(encoding="utf-8").splitlines()]
+                if receipt_file.exists()
+                else []
+            )
+            received = {key for mid, user, at in receipts for key in (mid, (user, int(at)))}
+            # A version upgraded with a batch in progress has no receipts for that batch.
+            for batch in self.batches.glob(f"{group}-*.jsonl"):
+                received.update(key for m in load(batch) for key in (m.id, (m.user, int(m.time))))
             missed: dict[int, dict] = {}
             lacking: dict[int, tuple[Message, dict]] = {}
             before = None
@@ -512,10 +556,13 @@ class Archive:
                     oldest = page[0]["time"]
                     for r in page:
                         m = heard.get(r["message_id"]) or heard.get((r["user_id"], int(r["time"])))
-                        if m is None:
+                        if m is None and not (
+                            r["message_id"] in received
+                            or (r["user_id"], int(r["time"])) in received
+                        ):
                             if r["time"] > since:
                                 missed[r["message_id"]] = r
-                        elif None in m.uploads:
+                        elif m is not None and None in m.uploads:
                             lacking[m.id] = (m, r)
                     if page[0]["time"] <= since or page[0]["message_id"] == before:
                         break
@@ -524,12 +571,29 @@ class Archive:
             except Exception:
                 # The round goes on with what was heard and what was read back so far.
                 log.exception("Reading the history of group %s failed", group)
+                complete = False
+                continue
             for m, r in lacking.values():
+                if self.refresh:
+                    r = await self.refresh(group, m.id) or r
                 await self.copy_again(group, m, Message.from_onebot(r))
-            added = [
-                await self.add(group, Message.from_onebot(r), r["self_id"])
-                for r in sorted(missed.values(), key=lambda r: r["time"])
-            ]
+            added = []
+            for r in sorted(missed.values(), key=lambda r: r["time"]):
+                m = Message.from_onebot(r)
+                if self.refresh and m.pictures and worth(m, r["self_id"], self.prefixes):
+                    r = await self.refresh(group, m.id) or r
+                    m = Message.from_onebot(r)
+                added.append(await self.add(group, m, r["self_id"]))
+            self.state["history_since"][key] = max(since, until - 1)
+            self.save_state()
+            # Read again after awaits: live events may have appended receipts meanwhile.
+            if receipt_file.exists():
+                remaining = [
+                    line
+                    for line in receipt_file.read_text(encoding="utf-8").splitlines()
+                    if json.loads(line)[2] >= until
+                ]
+                write_file(receipt_file, "".join(line + "\n" for line in remaining))
             log.info(
                 "Read back %d messages of group %s to %s, %d of them missed",
                 read,
@@ -537,6 +601,7 @@ class Archive:
                 datetime.fromtimestamp(oldest).strftime("%m-%d %H:%M"),
                 sum(added),
             )
+        return complete
 
     async def wait_until(self, hours: tuple[int, ...]) -> None:
         """Till the next of these hours o'clock by the wall clock, which goes on while the

@@ -102,6 +102,34 @@ class QQ:
         self.platform_id = platform_id
         self.sending = asyncio.Lock()
         self.next_at = 0.0
+        self.status: bool | None = None
+        self.read_after = 0.0
+
+    def observe(self, raw: dict[str, Any]) -> bool:
+        connected = raw.get("meta_event_type") == "lifecycle" and raw.get("sub_type") == "connect"
+        if raw.get("meta_event_type") == "heartbeat":
+            online = raw.get("status", {}).get("online")
+            if not isinstance(online, bool):
+                return False
+            online = online and raw["status"].get("good", True) is not False
+        elif connected:
+            online = True
+        else:
+            return False
+        recovered = online and (connected or self.status is not True)
+        self.status = online
+        if recovered:
+            self.read_after = time.monotonic() + 60
+        return recovered
+
+    def ready(self) -> bool:
+        if self.status is False or time.monotonic() < self.read_after or not self.found():
+            return False
+        bot = self.platform().bot
+        clients = getattr(bot, "_wsr_api_clients", None)
+        return not (
+            clients == {} and getattr(getattr(bot, "_api", None), "_http_api", None) is None
+        )
 
     def found(self) -> list[Any]:
         found = [p for p in self.manager.get_insts() if p.meta().name == "aiocqhttp"]
@@ -116,11 +144,23 @@ class QQ:
         return found[0]
 
     async def call(self, action: str, **params: Any) -> Any:
-        return await self.platform().bot.call_action(action, **params)
+        if action not in {"get_status", "get_login_info"} and not self.ready():
+            raise ConnectionError("QQ is offline or recovering")
+        bot = self.platform().bot
+
+        async def invoke() -> Any:
+            return await bot.call_action(action, **params)
+
+        guard = getattr(self.manager, "_qq_automation_guard_v1", None)
+        if callable(getattr(guard, "read", None)):
+            return await guard.read(bot, action, params, invoke)
+        return await invoke()
 
     async def reply(self, event: dict[str, Any], message: list[dict[str, Any]]) -> None:
         """To the chat a message came from, the group or the private one."""
         await asyncio.sleep(random.uniform(*REPLY_DELAY))
+        if not self.ready():
+            raise ConnectionError("QQ is offline or recovering")
         await self.platform().bot.send(event, message)
 
     async def online(self) -> bool:

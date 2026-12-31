@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from mousehole.forum import PAUSE, Forum
-from mousehole.sync import FULL_EVERY, Sync, delta
+from mousehole.sync import CHECK_EVERY, Sync, delta
 
 GROUP = 100200300
 
@@ -87,9 +87,11 @@ async def test_a_sync_the_forum_was_out_of_reach_for_is_done_again_within_minute
         pass
 
     waited = []
+    now = [0]
 
     async def wait(seconds):
         waited.append(seconds)
+        now[0] += seconds
         if len(waited) == 2:
             raise Stop
 
@@ -103,8 +105,8 @@ async def test_a_sync_the_forum_was_out_of_reach_for_is_done_again_within_minute
 
     forum = Forum("http://forum.test", "t", httpx.MockTransport(handle))
     with pytest.raises(Stop):
-        await Sync(forum, FakeQQ([])).run()
-    assert waited == [PAUSE, FULL_EVERY]
+        await Sync(forum, FakeQQ([]), clock=lambda: now[0]).run()
+    assert waited == [PAUSE, CHECK_EVERY]
 
 
 async def test_a_newcomer_comes_with_their_cached_record():

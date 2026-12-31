@@ -55,7 +55,7 @@ class Mousehole(Star):
         data = StarTools.get_data_dir(NAME)
         self.forum = Forum(c["forum_url"], c["token"])
         self.qq = QQ(self.context.platform_manager, c["platform_id"])
-        self.sync = Sync(self.forum, self.qq, members=c["sync_members"])
+        self.sync = Sync(self.forum, self.qq, members=c["sync_members"], available=self.qq.ready)
         self.archive_groups = {int(g) for g in c["archive"]["groups"]}
         e, m = c["embedding"], c["llm"]
         if c["archive"]["enabled"] and not all(
@@ -84,6 +84,8 @@ class Mousehole(Star):
                 templates=c["archive"],
                 notify=self.qq.send_group if c["archive"]["notify"] else None,
                 history=self.history,
+                refresh=self.refresh_message,
+                available=self.qq.ready,
                 tuning=Tuning.of(c),
             )
             if c["archive"]["suggest"]:
@@ -231,13 +233,25 @@ class Mousehole(Star):
         if self.welcome:
             self.spawn(self.welcome.run())
 
-    async def history(self, group: int, before: int | None) -> list[dict]:
+    async def history(
+        self, group: int, before: int | None, *, resources: bool = False, count: int = HISTORY_PAGE
+    ) -> list[dict]:
         """A page of the group's history from NapCat, up to the message `before` or the latest."""
-        params = {"group_id": str(group), "count": HISTORY_PAGE}
+        params = {
+            "group_id": str(group),
+            "count": count,
+            "disable_get_url": not resources,
+            "parse_mult_msg": False,
+            "quick_reply": True,
+        }
         if before is not None:
             # NapCat reads on from `message_seq` to the newer messages unless reversed.
             params |= {"message_seq": str(before), "reverse_order": True}
         return (await self.qq.call("get_group_msg_history", **params))["messages"]
+
+    async def refresh_message(self, group: int, message: int) -> dict | None:
+        page = await self.history(group, message, resources=True, count=1)
+        return next((r for r in page if r["message_id"] == message), None)
 
     @filter.on_platform_loaded()
     async def on_platform_loaded(self):
@@ -249,6 +263,13 @@ class Mousehole(Star):
         # of members not on it, so these come straight from aiocqhttp.
         if self.config["login"]:
             self.qq.platform().bot.subscribe("message.private", self.on_private)
+        self.qq.platform().bot.subscribe("meta_event", self.on_meta)
+
+    async def on_meta(self, raw: dict) -> None:
+        if self.qq.observe(raw):
+            self.sync.request_full()
+            if self.archive:
+                self.archive.request_history()
 
     async def on_private(self, raw: dict) -> None:
         text = plain(raw["message"])
@@ -264,6 +285,7 @@ class Mousehole(Star):
     async def terminate(self) -> None:
         if self.forum and self.qq.found():
             self.qq.platform().bot.unsubscribe("message.private", self.on_private)
+            self.qq.platform().bot.unsubscribe("meta_event", self.on_meta)
         for task in self.tasks:
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
